@@ -15,7 +15,13 @@ export async function upsertSession(client: Client, session: Session): Promise<v
             ended_at     = COALESCE(excluded.ended_at,     sessions.ended_at),
             summary      = COALESCE(excluded.summary,      sessions.summary),
             updated_at   = COALESCE(excluded.updated_at,   sessions.updated_at),
-            distilled_at = COALESCE(excluded.distilled_at, sessions.distilled_at)`,
+            distilled_at = COALESCE(excluded.distilled_at, sessions.distilled_at)
+          WHERE sessions.project IS NOT excluded.project
+             OR (excluded.ended_at IS NOT NULL AND sessions.ended_at IS NOT excluded.ended_at)
+             OR (excluded.summary IS NOT NULL AND sessions.summary IS NOT excluded.summary)
+             OR (excluded.updated_at IS NOT NULL AND sessions.updated_at IS NOT excluded.updated_at)
+             OR (excluded.distilled_at IS NOT NULL
+                 AND sessions.distilled_at IS NOT excluded.distilled_at)`,
     args: [
       session.id,
       session.project,

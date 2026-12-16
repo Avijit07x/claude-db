@@ -26,6 +26,7 @@ import progress from './unit/progress.mjs';
 import refresh from './unit/refresh.mjs';
 import adapters from './unit/adapters.mjs';
 import libsql from './unit/libsql.mjs';
+import localGraph, { stableEdgeIds } from './unit/local-graph.mjs';
 import shown from './unit/shown.mjs';
 import injectDefaults from './unit/inject-defaults.mjs';
 import promptRecall from './unit/prompt-recall.mjs';
@@ -146,6 +147,8 @@ await facts();
 await fixtures();
 await adapters();
 await libsql();
+await localGraph();
+await stableEdgeIds();
 
 rmSync(graphCache, { recursive: true, force: true });
 report('unit');

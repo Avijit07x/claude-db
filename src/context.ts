@@ -1,10 +1,11 @@
 import type { Config } from './config/index.js';
-import { loadConfig } from './config/index.js';
+import { DEFAULT_GRAPH_PATH, loadConfig } from './config/index.js';
 import type { Embedder } from './embed/index.js';
 import { createEmbedder, NoopEmbedder } from './embed/index.js';
 import { SearchService } from './search/index.js';
 import type { MemoryStore } from './store/adapter.js';
 import { createStore } from './store/index.js';
+import { isRemoteDatabase, withLocalGraph } from './store/local-graph.js';
 import { createScopeResolver } from './store/project-resolver.js';
 import { withProjectScope } from './store/scoped-store.js';
 
@@ -21,8 +22,7 @@ export interface RecallContext {
 export async function createContext(overrides?: Partial<Config>): Promise<RecallContext> {
   const config = { ...loadConfig(), ...overrides };
 
-  const raw = await createStore(config.database);
-  await raw.init();
+  const raw = await openStore(config);
   const store = withProjectScope(
     raw,
     createScopeResolver({ store: raw, remote: config.project.remote }),
@@ -36,6 +36,20 @@ export async function createContext(overrides?: Partial<Config>): Promise<Recall
   const search = new SearchService(store, embedder, config.embeddings.maxScanCandidates);
 
   return { config, store, embedder, search, close: () => store.close() };
+}
+
+export function graphIsLocal(config: Config): boolean {
+  if (config.graph.store === 'database') return false;
+  if (config.graph.store === 'local') return true;
+  return isRemoteDatabase(config.database);
+}
+
+async function openStore(config: Config): Promise<MemoryStore> {
+  const memory = await createStore(config.database);
+  await memory.init();
+  if (!graphIsLocal(config)) return memory;
+  const path = config.graph.path || DEFAULT_GRAPH_PATH;
+  return withLocalGraph(memory, () => createStore(path));
 }
 
 export function embedderWithDeadline(

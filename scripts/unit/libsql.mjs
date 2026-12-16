@@ -3,6 +3,7 @@ import { LibsqlStore } from '../../dist/store/libsql/index.js';
 import { SCHEMA_VERSION } from '../../dist/store/libsql/schema.js';
 import { insertStatements } from '../../dist/store/libsql/insert.js';
 import { writeMarker } from '../../dist/store/libsql/schema-guard.js';
+import { retryingDroppedConnections } from '../../dist/store/libsql/driver.js';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -43,6 +44,7 @@ const observation = (over = {}) => ({
 const sqlOf = (seen) => seen.requests.flat().map((statement) => statement.sql);
 
 export default async function run() {
+  await retries();
   await init();
   await marker();
   await reads();
@@ -166,28 +168,60 @@ async function graph() {
     signature: 'x'.repeat(120),
   }));
 
-  const small = fakeClient();
-  await new LibsqlStore(small.client).replaceGraph('/p', ['src/1.ts'], {
-    symbols: symbols.slice(0, 5000),
-    edges: [],
-    files: [],
+  const stored = (symbol) => ({
+    id: symbol.id,
+    name: symbol.name,
+    kind: symbol.kind,
+    file: symbol.file,
+    line: symbol.line,
+    lang: symbol.lang,
+    signature: symbol.signature,
   });
+  const inFile = symbols.slice(0, 4).map((symbol) => ({ ...symbol, file: 'src/1.ts' }));
+  const small = fakeClient({
+    rows: (statement) => {
+      if (/^SELECT id, name/.test(statement.sql)) {
+        return [...inFile.slice(0, 3), { ...inFile[0], id: 'gone' }].map(stored);
+      }
+      return [];
+    },
+  });
+  const moved = { ...inFile[1], line: 999 };
+  await new LibsqlStore(small.client).replaceGraph('/p', ['src/1.ts'], {
+    symbols: [inFile[0], moved, inFile[2], inFile[3]],
+    edges: [],
+    files: [{ project: '/p', path: 'src/1.ts', hash: 'h', scannedAt: 1 }],
+  });
+  const writes = small.seen.requests.flat().filter((statement) => !/^SELECT/.test(statement.sql));
   check(
-    'libsql: a graph replace is one batch carrying one JSON value per 2000 rows',
-    small.seen.requests.length === 1 &&
-      small.seen.requests[0].every((statement) => statement.args.length <= 3),
+    'libsql: a rescan reads the stored rows before it takes the write lock',
+    small.seen.requests.every((request) => request.length === 1) &&
+      /^SELECT/.test(small.seen.requests[0][0].sql),
   );
-  const [staleSymbols] = small.seen.requests[0];
+  const staleDelete = writes.find((statement) => /DELETE FROM symbols/.test(statement.sql));
   check(
-    'libsql: a rescan deletes only rows that are gone, not every row of the file',
-    /DELETE FROM symbols .+ AND id NOT IN/s.test(staleSymbols.sql),
+    'libsql: a rescan deletes only rows that are gone, by key',
+    staleDelete !== undefined &&
+      !/NOT IN/.test(staleDelete.sql) &&
+      staleDelete.args[1] === JSON.stringify(['gone']),
   );
-  const upsert = small.seen.requests[0].find((statement) =>
-    /INSERT INTO symbols/.test(statement.sql),
+  const upsert = writes.find((statement) => /INSERT INTO symbols/.test(statement.sql));
+  const sent = JSON.parse(upsert.args[1]).map((values) => values[0]);
+  check(
+    'libsql: a rescan inserts only rows that are new',
+    JSON.stringify(sent) === JSON.stringify([inFile[3].id]),
+    sent.join(','),
+  );
+  const lineOnly = writes.find((statement) => /UPDATE symbols SET line/.test(statement.sql));
+  check(
+    'libsql: a row whose line alone moved is updated in that column, sparing the indexes',
+    lineOnly !== undefined &&
+      !/,/.test(lineOnly.sql.split('FROM')[0].replace('UPDATE symbols SET', '')) &&
+      lineOnly.args[0] === JSON.stringify([[moved.id, 999]]),
   );
   check(
-    'libsql: a rescan rewrites only rows that changed',
-    /DO UPDATE SET\s.+ WHERE symbols\.\w+ IS NOT excluded/s.test(upsert.sql),
+    'libsql: the file cache is written after the graph rows',
+    /scanned_files/.test(writes.at(-1).sql),
   );
 
   const files = Array.from({ length: 2000 }, (_, i) => ({
@@ -196,34 +230,15 @@ async function graph() {
     hash: 'h',
     scannedAt: 1,
   }));
-  const huge = Array.from({ length: 4 }, (_, n) =>
-    symbols.map((symbol) => ({ ...symbol, id: `${symbol.id}-${n}`, signature: 'x'.repeat(400) })),
-  ).flat();
   const big = fakeClient();
-  await new LibsqlStore(big.client).replaceGraph('/p', null, { symbols: huge, edges: [], files });
-  const order = big.seen.requests.flat().map((statement) => statement.sql);
+  await new LibsqlStore(big.client).replaceGraph('/p', null, { symbols, edges: [], files });
+  const bigWrites = big.seen.requests.flat().filter((statement) => !/^SELECT/.test(statement.sql));
   check(
-    'libsql: a graph too big for one request is sent in order, with the file cache last',
-    big.seen.requests.length > 1 &&
-      /DELETE FROM symbols/.test(order[0]) &&
-      /scanned_files/.test(order.at(-1)),
-    `${big.seen.requests.length} requests`,
-  );
-
-  const wide = symbols.slice(0, 3000).map((symbol) => ({
-    ...symbol,
-    signature: '漢'.repeat(4000),
-  }));
-  const utf8 = fakeClient();
-  await new LibsqlStore(utf8.client).replaceGraph('/p', null, {
-    symbols: wide,
-    edges: [],
-    files: [],
-  });
-  check(
-    'libsql: a graph over the limit in UTF-8 bytes is split, even when its text is shorter',
-    utf8.seen.requests.length > 1,
-    `${utf8.seen.requests.length} requests`,
+    'libsql: a big graph goes out in short steps of at most 2000 rows, file cache last',
+    big.seen.requests.every((request) => request.length === 1) &&
+      bigWrites.every((statement) => JSON.parse(statement.args[1]).length <= 2000) &&
+      /scanned_files/.test(bigWrites.at(-1).sql),
+    `${bigWrites.length} steps`,
   );
 
   const edges = fakeClient();
@@ -284,4 +299,38 @@ async function marker() {
     `${cachedRequests} then ${links.seen.requests.length}`,
   );
   rmSync(dir, { recursive: true, force: true });
+}
+
+async function retries() {
+  const flaky = (error) => {
+    let calls = 0;
+    const client = retryingDroppedConnections({
+      execute: async () => {
+        calls += 1;
+        if (calls === 1) throw error;
+        return { rows: [], rowsAffected: 1 };
+      },
+      batch: async () => [],
+      close: () => {},
+    });
+    return { client, calls: () => calls };
+  };
+
+  const dropped = flaky(
+    Object.assign(new TypeError('fetch failed'), { cause: { code: 'UND_ERR_SOCKET' } }),
+  );
+  await dropped.client.execute({ sql: 'SELECT 1', args: [] });
+  check('libsql: a dropped connection is retried once', dropped.calls() === 2);
+
+  const refused = flaky(new Error('SQLite error: no such column: nope'));
+  let error = null;
+  try {
+    await refused.client.execute({ sql: 'SELECT nope', args: [] });
+  } catch (caught) {
+    error = caught;
+  }
+  check(
+    'libsql: an error from the database itself is not retried',
+    refused.calls() === 1 && /no such column/.test(String(error)),
+  );
 }

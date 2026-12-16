@@ -36,6 +36,8 @@ CREATE INDEX IF NOT EXISTS idx_obs_project_time
   ON observations(project, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_obs_kind
   ON observations(project, kind, created_at DESC);
+CREATE INDEX IF NOT EXISTS idx_obs_status
+  ON observations(project, status, created_at);
 CREATE INDEX IF NOT EXISTS idx_obs_vector_scan
   ON observations(project, kind) WHERE embedding IS NOT NULL;
 
@@ -94,6 +96,7 @@ CREATE TABLE IF NOT EXISTS symbol_edges (
 CREATE INDEX IF NOT EXISTS idx_edges_src ON symbol_edges(project, src_id);
 CREATE INDEX IF NOT EXISTS idx_edges_dst ON symbol_edges(project, dst_id);
 CREATE INDEX IF NOT EXISTS idx_edges_file ON symbol_edges(project, file);
+CREATE INDEX IF NOT EXISTS idx_edges_dst_name ON symbol_edges(project, dst_name);
 
 CREATE TABLE IF NOT EXISTS scanned_files (
   project    TEXT NOT NULL,

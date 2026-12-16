@@ -3,9 +3,9 @@ import type { GraphRows } from '../adapter.js';
 import type { Statement, Value } from './driver.js';
 
 const ROWS_PER_STATEMENT = 2000;
-const LISTED = 'IN (SELECT value FROM json_each(?))';
+export const LISTED = 'IN (SELECT value FROM json_each(?))';
 
-interface Table<T> {
+export interface Table<T> {
   name: string;
   key: string;
   idColumn: string;
@@ -16,7 +16,7 @@ interface Table<T> {
   values: (row: T) => unknown[];
 }
 
-const SYMBOLS: Table<CodeSymbol> = {
+export const SYMBOLS: Table<CodeSymbol> = {
   name: 'symbols',
   key: 'id',
   idColumn: 'id',
@@ -27,7 +27,7 @@ const SYMBOLS: Table<CodeSymbol> = {
   values: (s) => [s.id, s.name, s.kind, s.file, s.line, s.lang, s.signature],
 };
 
-const EDGES: Table<CodeEdge> = {
+export const EDGES: Table<CodeEdge> = {
   name: 'symbol_edges',
   key: 'id',
   idColumn: 'id',
@@ -60,7 +60,7 @@ const EDGES: Table<CodeEdge> = {
   ],
 };
 
-const FILES: Table<ScannedFile> = {
+export const FILES: Table<ScannedFile> = {
   name: 'scanned_files',
   key: 'project, path',
   idColumn: 'path',
@@ -71,7 +71,7 @@ const FILES: Table<ScannedFile> = {
   values: (f) => [f.path, f.hash, f.scannedAt],
 };
 
-function upsertSql<T>(table: Table<T>): string {
+export function upsertSql<T>(table: Table<T>): string {
   const keys = new Set(table.key.split(', '));
   const updated = ['project', ...table.columns].filter((column) => !keys.has(column));
   const picks = table.columns.map((_, i) => `value->>${i}`).join(', ');
@@ -127,26 +127,5 @@ export function deleteStatements(project: string, files: string[] | null): State
     scoped(SYMBOLS, project, files),
     scoped(EDGES, project, files),
     scoped(FILES, project, files),
-  ];
-}
-
-function stale<T>(table: Table<T>, project: string, files: string[] | null, rows: T[]): Statement {
-  const statement = scoped(table, project, files);
-  const kept = rows.filter((row) => table.project(row) === project).map(table.id);
-  return {
-    sql: `${statement.sql} AND ${table.idColumn} NOT ${LISTED}`,
-    args: [...statement.args, JSON.stringify(kept)],
-  };
-}
-
-export function staleDeletes(
-  project: string,
-  files: string[] | null,
-  scan: GraphRows,
-): Statement[] {
-  return [
-    stale(SYMBOLS, project, files, scan.symbols),
-    stale(EDGES, project, files, scan.edges),
-    stale(FILES, project, files, scan.files),
   ];
 }

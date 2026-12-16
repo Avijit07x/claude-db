@@ -86,6 +86,22 @@ claude-db use "libsql://<db>-<org>.turso.io?authToken=<token>"
 Make the database with libSQL, the default. A Turso database made with `--tursodb`, or with concurrent
 writes turned on, runs the newer engine, which has no FTS5 full-text search; `use` stops and says so.
 
+Memory is shared; the code graph is not. With any remote database the graph stays on this machine, in
+`~/.claude-memory/graph.db`. It is keyed by the checkout's local path and rebuilt from your working tree,
+so another machine could never use a copy in the shared database, and it is most of what a scan writes.
+Kept local, it costs no quota or egress and `find_usages` is a local lookup. `graph.store: database`
+keeps it in the shared database as before.
+
+If an older install already wrote a graph to the shared database, those tables can go; claude-db creates
+them again empty. On Turso a `DROP TABLE` frees the space without counting against rows written, where a
+`DELETE` counts every row:
+
+```sql
+DROP TABLE symbol_edges; DROP TABLE symbols; DROP TABLE scanned_files;
+```
+
+On MongoDB, drop the `symbols`, `symbol_edges` and `scanned_files` collections.
+
 On a remote database each hook pays to start node, open a connection and load the embedding model before
 it does any work, about a second in all. `claude-db daemon on` keeps one process warm that the hooks hand
 their work to, so the next hooks skip that cost. It stops after 15 idle minutes (`daemon.idleMinutes`)
