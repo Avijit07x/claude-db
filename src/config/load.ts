@@ -8,6 +8,7 @@ import { hookEnv } from '../util/env.js';
 export { CONFIG_DIR };
 export const CONFIG_PATH = join(CONFIG_DIR, 'config.json');
 export const DEFAULT_DB_PATH = join(CONFIG_DIR, 'memory.db');
+export const DEFAULT_GRAPH_PATH = join(CONFIG_DIR, 'graph.db');
 
 const SUPERSEDED_INJECT: Record<string, unknown>[] = [
   { expandTop: 1, promptMaxChars: 500 },
