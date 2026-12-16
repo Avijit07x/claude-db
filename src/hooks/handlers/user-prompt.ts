@@ -21,18 +21,22 @@ export default async function userPrompt(run: HookRun): Promise<void> {
     const startedAt = Date.now();
     recordActive(sessionId, project, payload.prompt ?? '');
 
-    const flushed = await flushSession(ctx, sessionId, project, payload.transcript_path);
-    const { lastReply } = flushed;
-    if (flushed.observations === 0) {
-      await ctx.store.upsertSession({ id: sessionId, project, startedAt });
-    }
-
-    const candidates = await promptCandidates(ctx, {
-      prompt: payload.prompt ?? '',
-      project,
-      sessionId,
-      shown: readShown(sessionId),
-    });
+    const recording = async (): Promise<string> => {
+      const flushed = await flushSession(ctx, sessionId, project, payload.transcript_path);
+      if (flushed.observations === 0) {
+        await ctx.store.upsertSession({ id: sessionId, project, startedAt });
+      }
+      return flushed.lastReply;
+    };
+    const [lastReply, candidates] = await Promise.all([
+      recording(),
+      promptCandidates(ctx, {
+        prompt: payload.prompt ?? '',
+        project,
+        sessionId,
+        shown: readShown(sessionId),
+      }),
+    ]);
     if (!candidates) {
       clearPick(sessionId);
       return;
