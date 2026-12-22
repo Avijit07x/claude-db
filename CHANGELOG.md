@@ -1,5 +1,35 @@
 # Changelog
 
+## 0.16.0
+
+### Added
+
+- **The code graph stays on your machine when memory is in a remote database.** Memory is still shared. The
+  graph never was: it is keyed by the checkout's path and rebuilt from your working tree, so a copy in the
+  shared database could not serve another machine. It now lives in `~/.claude-memory/graph.db`, and the new
+  `graph.store` setting picks where: `auto` (the default, local whenever memory is remote), `local` or
+  `database`. Each project builds its graph again on the next scan. The old graph tables in the shared
+  database are left alone, and the setup guide shows how to drop them.
+
+### Changed
+
+- **A rescan on Turso writes only what changed.** The graph was about 98% of a month's rows written on a real
+  Turso database. A rescan now reads the stored rows of the files it rewrites, sends only new rows, moves a
+  changed line in place and deletes stale rows by key, in short steps. An edge's id no longer depends on its
+  line, so adding a line no longer deletes and re-adds every edge below it. Each project rescans once.
+- **`find_usages` is faster.** Each side of an edge is looked up by index, where one `OR` made it walk every
+  edge in the project.
+- **A prompt is answered sooner.** The prompt hook saves the turn and searches at the same time.
+- **Fewer rows are read and written on Turso.** Saving an unchanged session writes nothing, and open work has
+  an index.
+
+### Fixed
+
+- **A dropped connection no longer costs a prompt its memories.** A request that fails with `fetch failed`
+  or another network error is tried once more. An error from the database itself is not.
+
+By @alok-debnath (#49).
+
 ## 0.15.1
 
 ### Fixed
