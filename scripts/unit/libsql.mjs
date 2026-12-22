@@ -241,6 +241,25 @@ async function graph() {
     `${bigWrites.length} steps`,
   );
 
+  const orphan = fakeClient({
+    rows: (statement) =>
+      /^SELECT id, name/.test(statement.sql)
+        ? [stored({ ...symbols[0], id: 'orphan', file: 'src/deleted.ts' })]
+        : [],
+  });
+  await new LibsqlStore(orphan.client).replaceGraph('/p', null, {
+    symbols: [],
+    edges: [],
+    files: [],
+  });
+  const orphanDelete = orphan.seen.requests
+    .flat()
+    .find((statement) => /DELETE FROM symbols/.test(statement.sql));
+  check(
+    'libsql: a full rescan deletes rows whose file the cache never listed',
+    orphanDelete?.args[1] === JSON.stringify(['orphan']),
+  );
+
   const edges = fakeClient();
   await new LibsqlStore(edges.client).findEdges({
     project: '/p',

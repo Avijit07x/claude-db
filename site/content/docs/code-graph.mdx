@@ -33,6 +33,11 @@ claude-db usages --mode path cmdScan observationId
 
 `EXTRACTED` means the link was read straight from the syntax tree, so nothing is guessed. `INFERRED` means it was matched by name across files, and it carries a score. Name matching is the only guess the graph makes, and it is always labelled.
 
+## Where it lives
+
+In the same database as memory when that is SQLite. With Postgres, MongoDB or Turso the graph stays in
+`~/.claude-memory/graph.db` on your machine, since it is keyed by the checkout's path. See [Databases](/docs/databases).
+
 ## Never stale
 
 Every graph query checks the working tree first and re-parses what changed, so an answer never points at a line that has moved.

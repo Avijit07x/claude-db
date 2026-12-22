@@ -49,6 +49,19 @@ Point everyone at one Postgres, MongoDB or Turso database and they share memory.
 
 Memory saved before 0.11.0 under a folder path is still found and is not moved.
 
+## The code graph stays on your machine
+
+With Postgres, MongoDB or Turso, memory is shared but the code graph is not. It lives in
+`~/.claude-memory/graph.db`, keyed by the checkout's local path and rebuilt from your working tree, so another machine
+could never use a copy in the shared database. Kept local, it costs no rows written or traffic, and `find_usages` is a
+local lookup. The first scan after upgrading builds it once.
+
+Set `graph.store` to `database` to keep the graph in the shared database, or `local` to pin it to the file.
+
+If an older version already wrote a graph to the shared database, drop its tables: `symbol_edges`, `symbols` and
+`scanned_files`, or the same three collections on MongoDB. On Turso a `DROP TABLE` frees the space without counting
+against rows written.
+
 ## MongoDB Atlas vector index
 
 Atlas can index vector search instead of scanning brute-force, but Atlas indexes are not created by

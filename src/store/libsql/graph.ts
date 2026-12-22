@@ -57,16 +57,14 @@ async function readStored(
   client: Client,
   project: string,
   files: string[] | null,
-  scan: GraphRows,
 ): Promise<StoredGraph> {
-  let wanted = files;
-  if (wanted === null) {
-    const cached = await readKeyed(client, 'scanned_files', 'path', '', 'path', project, null);
-    wanted = [...new Set([...cached.keys(), ...scan.files.map((file) => file.path)])];
-  }
+  const parts: (string[] | null)[] = [];
+  if (files === null) parts.push(null);
+  else
+    for (let i = 0; i < files.length; i += FILES_PER_READ)
+      parts.push(files.slice(i, i + FILES_PER_READ));
   const stored: StoredGraph = { symbols: new Map(), edges: new Map(), files: new Set() };
-  for (let i = 0; i < wanted.length; i += FILES_PER_READ) {
-    const part = wanted.slice(i, i + FILES_PER_READ);
+  for (const part of parts) {
     const [symbols, edges, paths] = await Promise.all([
       readKeyed(client, 'symbols', 'id', STORED_SYMBOL_COLUMNS, 'file', project, part),
       readKeyed(client, 'symbol_edges', 'id', STORED_EDGE_COLUMNS, 'file', project, part),
@@ -89,7 +87,7 @@ export async function replaceGraph(
     await runInOrder(client, writeStatements(scan));
     return;
   }
-  const stored = await readStored(client, project, files, scan);
+  const stored = await readStored(client, project, files);
   const { steps } = incrementalSteps(project, stored, scan);
   for (const step of steps) await client.execute(step);
   const others = {
