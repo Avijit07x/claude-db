@@ -1,4 +1,4 @@
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 const INDEXED = ['title', 'body', 'tags', 'scope'];
 const CHANGED = INDEXED.map((column) => `old.${column} IS NOT new.${column}`).join(' OR ');
@@ -36,6 +36,7 @@ export const DDL: string[] = [
    )`,
   'CREATE INDEX IF NOT EXISTS idx_obs_project_time ON observations(project, created_at DESC)',
   'CREATE INDEX IF NOT EXISTS idx_obs_kind ON observations(project, kind, created_at DESC)',
+  'CREATE INDEX IF NOT EXISTS idx_obs_status ON observations(project, status, created_at)',
   `CREATE VIRTUAL TABLE IF NOT EXISTS observations_fts USING fts5(
      title, body, tags, scope,
      content='observations',

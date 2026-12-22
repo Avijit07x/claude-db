@@ -1,17 +1,20 @@
 import { randomUUID } from 'node:crypto';
 
 function countRequests(client) {
-  const counts = { requests: 0, statements: 0 };
+  const counts = { requests: 0, statements: 0, writes: 0 };
+  const writing = (statement) => !/^\s*SELECT/i.test(statement.sql);
   const execute = client.execute.bind(client);
   const batch = client.batch.bind(client);
   client.execute = (statement) => {
     counts.requests += 1;
     counts.statements += 1;
+    if (writing(statement)) counts.writes += 1;
     return execute(statement);
   };
   client.batch = (statements, mode) => {
     counts.requests += 1;
     counts.statements += statements.length;
+    counts.writes += statements.filter(writing).length;
     return batch(statements, mode);
   };
   return {
@@ -32,6 +35,17 @@ const rowid = async (client, id) =>
 export default async function run({ store, project, now, sessionId, expected }, check) {
   if (expected !== 'libsql') return;
   const { client } = store;
+
+  const resaved = randomUUID();
+  await store.upsertSession({ id: resaved, project, startedAt: now, summary: 'first summary' });
+  await store.upsertSession({ id: resaved, project, startedAt: now });
+  await store.upsertSession({ id: resaved, project, startedAt: now, endedAt: now + 5 });
+  const session = await store.getSession(resaved);
+  check(
+    'libsql: saving a session again keeps what it had and adds what is new',
+    session?.summary === 'first summary' && session?.endedAt === now + 5,
+    JSON.stringify(session),
+  );
 
   const base = {
     sessionId,
@@ -143,9 +157,17 @@ export default async function run({ store, project, now, sessionId, expected }, 
   await store.replaceGraph(project, null, graph);
   writes.restore();
   check(
-    'libsql: a whole graph is replaced in one round trip',
-    writes.counts.requests === 1,
-    `${writes.counts.requests} requests, ${writes.counts.statements} statements`,
+    'libsql: a whole graph goes out in short steps of 2000 rows or fewer',
+    writes.counts.writes === 2 + 2 + 1,
+    `${writes.counts.requests} requests, ${writes.counts.writes} writes`,
+  );
+  const again = countRequests(client);
+  await store.replaceGraph(project, null, graph);
+  again.restore();
+  check(
+    'libsql: replacing a graph with the same rows writes only the file cache',
+    again.counts.writes === 1,
+    `${again.counts.requests} requests, ${again.counts.writes} writes`,
   );
   const edges = await store.findEdges({ project, srcIds: ['libsql-sym-7'], limit: 10 });
   check(

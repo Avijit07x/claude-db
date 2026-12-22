@@ -9,7 +9,7 @@ import type { SourceFile } from '../types.js';
 const MAX_BUFFER = 64 * 1024 * 1024;
 const MAX_FILE_BYTES = 1024 * 1024;
 
-export const SCAN_VERSION = 7;
+export const SCAN_VERSION = 8;
 
 const RULES_FINGERPRINT = createHash('sha256')
   .update(

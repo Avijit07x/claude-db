@@ -21,6 +21,13 @@ export const ConfigSchema = z.object({
     })
     .prefault({}),
 
+  graph: z
+    .object({
+      store: z.enum(['auto', 'local', 'database']).default('auto'),
+      path: z.string().default(''),
+    })
+    .prefault({}),
+
   project: z
     .object({
       remote: z

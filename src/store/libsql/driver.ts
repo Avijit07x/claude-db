@@ -37,9 +37,42 @@ export async function importLibsql(): Promise<LibsqlModule> {
   }
 }
 
+const DROPPED =
+  /fetch failed|ECONNRESET|ECONNREFUSED|EPIPE|ETIMEDOUT|EAI_AGAIN|ENOTFOUND|UND_ERR_SOCKET|UND_ERR_CLOSED|socket hang up|other side closed/i;
+
+export function droppedConnection(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  const cause = (error as { cause?: unknown }).cause;
+  const code = (cause as { code?: unknown } | undefined)?.code;
+  return (
+    DROPPED.test(error.message) ||
+    (cause instanceof Error && DROPPED.test(cause.message)) ||
+    (typeof code === 'string' && DROPPED.test(code))
+  );
+}
+
+const RETRY_AFTER_MS = 250;
+
+export function retryingDroppedConnections(client: Client): Client {
+  const once = async <T>(work: () => Promise<T>): Promise<T> => {
+    try {
+      return await work();
+    } catch (error) {
+      if (!droppedConnection(error)) throw error;
+      await new Promise((settle) => setTimeout(settle, RETRY_AFTER_MS));
+      return work();
+    }
+  };
+  return {
+    execute: (statement) => once(() => client.execute(statement)),
+    batch: (statements, mode) => once(() => client.batch(statements, mode)),
+    close: () => client.close(),
+  };
+}
+
 export async function openClient(uri: string): Promise<Client> {
   const libsql = await importLibsql();
-  return libsql.createClient({ url: uri });
+  return retryingDroppedConnections(libsql.createClient({ url: uri }));
 }
 
 export async function run(client: Client, statements: Statement[]): Promise<ResultSet[]> {

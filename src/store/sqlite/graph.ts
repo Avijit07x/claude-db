@@ -123,25 +123,37 @@ export async function symbolNames(
 }
 
 export async function findEdges(db: DatabaseSync, filter: EdgeFilter): Promise<CodeEdge[]> {
-  const params: unknown[] = [filter.project];
-  const sides: string[] = [];
+  const lookups: string[] = [];
+  const lookupParams: unknown[] = [];
+  const holes = (values: readonly string[]): string => values.map(() => '?').join(',');
   for (const [column, ids] of [
     ['src_id', filter.srcIds],
     ['dst_id', filter.dstIds],
   ] as const) {
     if (!ids || ids.length === 0) continue;
-    sides.push(`${column} IN (${ids.map(() => '?').join(',')})`);
-    params.push(...ids);
+    lookups.push(`SELECT id FROM symbol_edges WHERE project = ? AND ${column} IN (${holes(ids)})`);
+    lookupParams.push(filter.project, ...ids);
   }
   for (const [side, names] of [
     ['src', filter.unresolvedSrcNames],
     ['dst', filter.unresolvedDstNames],
   ] as const) {
     if (!names || names.length === 0) continue;
-    sides.push(`(${side}_id = '' AND ${side}_name IN (${names.map(() => '?').join(',')}))`);
-    params.push(...names);
+    lookups.push(
+      `SELECT id FROM symbol_edges WHERE project = ? AND ${side}_name IN (${holes(names)}) AND ${side}_id = ''`,
+    );
+    lookupParams.push(filter.project, ...names);
   }
-  let where = sides.length > 0 ? ` AND (${sides.join(' OR ')})` : '';
+
+  let where: string;
+  const params: unknown[] = [];
+  if (lookups.length > 0) {
+    where = `id IN (${lookups.join(' UNION ')})`;
+    params.push(...lookupParams);
+  } else {
+    where = 'project = ?';
+    params.push(filter.project);
+  }
   if (filter.dstName !== undefined) {
     const suffix = `.${filter.dstName}`;
     where += ' AND (dst_name = ? OR substr(dst_name, -length(?)) = ?)';
@@ -150,7 +162,7 @@ export async function findEdges(db: DatabaseSync, filter: EdgeFilter): Promise<C
   params.push(filter.limit ?? 2000);
 
   const rows = db
-    .prepare(`SELECT * FROM symbol_edges WHERE project = ?${where} ORDER BY file, line, id LIMIT ?`)
+    .prepare(`SELECT * FROM symbol_edges WHERE ${where} ORDER BY file, line, id LIMIT ?`)
     .all(...(params as never[])) as Row[];
   return rows.map(toEdge);
 }

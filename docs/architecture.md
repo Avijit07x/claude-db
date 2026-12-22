@@ -625,6 +625,12 @@ across machines and teammates. Ranking and fusion are shared, but keyword rankin
 tsvector, `$text`), and SQLite, MongoDB and Turso vector search scans the newest rows up to a cap. Turso
 ranks those rows inside the database and sends back only the top ones, so a search downloads no vectors.
 
+With a remote database the code graph lives in a local SQLite file next to the config (`graph.store`,
+default `auto`: local whenever memory is remote). It is keyed by the checkout's local path and re-parsed
+from the working tree, so a shared copy never served another machine. When it is kept in Turso anyway,
+a rescan reads the stored rows of the files it rewrites, sends only rows that are new or changed, updates
+a moved line in place and deletes stale rows by key, each step its own short transaction.
+
 **When it runs.** Always. You choose the database once.
 
 ```
@@ -697,20 +703,21 @@ and to use `find_usages` for symbols.
 
 Settings live in `~/.claude-memory/config.json`. The full list is in [setup-guide.md](./setup-guide.md).
 
-| Setting                | Default | Meaning                                              |
-| ---------------------- | ------- | ---------------------------------------------------- |
-| `pick.enabled`         | on      | Haiku picks the memory shown with each prompt        |
-| `pick.dailyLimit`      | 150     | Picks per day                                        |
-| `distill.enabled`      | on      | Chats become facts                                   |
-| `distill.dailyLimit`   | 30      | Facts calls per day                                  |
-| `inject.maxChars`      | 6000    | The most characters in the start block               |
-| `inject.minOverlap`    | 2       | Content words a candidate must share with the prompt |
-| `inject.promptResults` | 2       | Most notes shown with a prompt                       |
-| `project.remote`       | origin  | The remote that names a project                      |
-| `capture.summarize`    | off     | An extra AI summary at chat end, when facts are off  |
-| `updates`              | notify  | `auto`, `notify` or `off`                            |
-| `daemon.enabled`       | off     | Hooks hand their work to one warm process            |
-| `daemon.idleMinutes`   | 15      | Minutes with nothing to do before the daemon exits   |
+| Setting                | Default | Meaning                                                   |
+| ---------------------- | ------- | --------------------------------------------------------- |
+| `pick.enabled`         | on      | Haiku picks the memory shown with each prompt             |
+| `pick.dailyLimit`      | 150     | Picks per day                                             |
+| `distill.enabled`      | on      | Chats become facts                                        |
+| `distill.dailyLimit`   | 30      | Facts calls per day                                       |
+| `inject.maxChars`      | 6000    | The most characters in the start block                    |
+| `inject.minOverlap`    | 2       | Content words a candidate must share with the prompt      |
+| `inject.promptResults` | 2       | Most notes shown with a prompt                            |
+| `project.remote`       | origin  | The remote that names a project                           |
+| `capture.summarize`    | off     | An extra AI summary at chat end, when facts are off       |
+| `updates`              | notify  | `auto`, `notify` or `off`                                 |
+| `daemon.enabled`       | off     | Hooks hand their work to one warm process                 |
+| `daemon.idleMinutes`   | 15      | Minutes with nothing to do before the daemon exits        |
+| `graph.store`          | auto    | `auto` (local for a remote database), `local`, `database` |
 
 **When a Haiku call fails, that feature pauses and says why.**
 

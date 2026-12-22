@@ -11,20 +11,37 @@ export interface Linker {
   outcome(reference: Reference): string;
 }
 
-function edgeId(
-  project: string,
-  file: string,
-  line: number,
-  from: string,
-  to: string,
-  relation: string,
-  origin: string,
-): string {
-  return observationId(
-    'graph',
-    0,
-    `${project}\0${file}\0${line}\0${from}\0${to}\0${relation}\0${origin}`,
-  );
+function edgeKey(reference: Reference, fromName: string): string {
+  return [reference.file, fromName, reference.name, reference.relation].join('\0');
+}
+
+function edgeId(project: string, key: string, ordinal: number): string {
+  return observationId('graph', 1, `${project}\0${key}\0${ordinal}`);
+}
+
+const positionOf = (reference: Reference): string => reference.origin ?? `${reference.line}`;
+
+function startOf(position: string): [number, number] {
+  const [line = 0, column = 0] = position.split('-', 1)[0]!.split(':').map(Number);
+  return [line, column];
+}
+
+function ordinals(references: Reference[]): Map<string, number> {
+  const positions = new Map<string, Set<string>>();
+  for (const reference of references) {
+    const key = edgeKey(reference, reference.from?.name ?? reference.file);
+    const seen = positions.get(key);
+    if (seen) seen.add(positionOf(reference));
+    else positions.set(key, new Set([positionOf(reference)]));
+  }
+  const ordinal = new Map<string, number>();
+  for (const [key, seen] of positions) {
+    [...seen]
+      .map((position) => ({ position, start: startOf(position) }))
+      .sort((a, b) => a.start[0] - b.start[0] || a.start[1] - b.start[1])
+      .forEach(({ position }, index) => ordinal.set(`${key}\0${position}`, index));
+  }
+  return ordinal;
 }
 
 export function createLinker(
@@ -47,21 +64,15 @@ export function createLinker(
     const edges: CodeEdge[] = [];
     const origins = new Map<string, string>();
     const sealed = new Set<string>();
+    const ordinal = ordinals(batch);
     for (const reference of batch) {
       const resolution = binder.resolve(reference);
       if (!resolution) continue;
 
       const fromName = reference.from?.name ?? reference.file;
+      const key = edgeKey(reference, fromName);
       const edge: CodeEdge = {
-        id: edgeId(
-          project,
-          reference.file,
-          reference.line,
-          fromName,
-          reference.name,
-          reference.relation,
-          reference.origin ?? '',
-        ),
+        id: edgeId(project, key, ordinal.get(`${key}\0${positionOf(reference)}`) ?? 0),
         project,
         srcId: reference.from?.id ?? '',
         srcName: fromName,
